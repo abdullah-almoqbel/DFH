@@ -1,0 +1,7 @@
+.env
+.kimi-code/mcp.json
+.venv/
+__pycache__/
+*.pyc
+findings.jsonl
+.pytest_cache/

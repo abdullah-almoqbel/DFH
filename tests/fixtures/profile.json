@@ -1,0 +1,14 @@
+{
+  "username": "example_user",
+  "name": "Example User",
+  "description": "Coffee and code. Contact: example.user@example.com or +20 100 123 4567. Blog: https://blog.example.com — proud brother.",
+  "profile_image_url": "https://x.com/example_user/photo.jpg",
+  "created_at": "2021-04-14T12:11:43+00:00",
+  "tweets": 623,
+  "followers": 563,
+  "location": "Cairo",
+  "cross_platform": ["substack", "letterboxd"],
+  "entities": {
+    "urls": ["https://blog.example.com", "https://letterboxd.com/example_user"]
+  }
+}
