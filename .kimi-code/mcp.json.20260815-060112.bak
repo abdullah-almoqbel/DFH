@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "apify": {
+      "url": "https://mcp.apify.com/?tools=actors,docs,scrape.badger/twitter-tweets-scraper",
+      "bearerTokenEnvVar": "APIFY"
+    }
+  }
+}

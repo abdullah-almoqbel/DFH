@@ -34,7 +34,8 @@ python -m venv .venv
 Runtime code is **stdlib-only**. Configuration comes from the `.env` file in
 this directory (loaded by `pii_engine.config`, which never prints values):
 
-- `APIFY` — Apify API token (`APIFY_TOKEN` is also accepted)
+- `APIFY` — Apify API token (`APIFY_TOKEN` is also accepted). Get one from
+  [Apify Console → Integrations](https://console.apify.com/account/integrations).
 - `ACTOR_ID` — the Apify actor to run (single-actor mode). Configured for
   `scrape.badger~twitter-tweets-scraper` (the `owner/name` form works too — it
   is converted to the tilde form the API needs). The default input builder
@@ -49,9 +50,11 @@ this directory (loaded by `pii_engine.config`, which never prints values):
 - `USER_ID` — default audit subject. **A value here grants nothing**: ownership
   verification is still mandatory before any collection.
 - `KIMI_API` — Kimi (Moonshot) API key, used by the **web UI** (`run_web.py`)
-  for LLM-based tweet classification. `KIMI_BASE_URL` and `KIMI_MODEL`
-  optionally override the endpoint (`https://api.moonshot.ai/v1`) and model
-  (`kimi-k2-0905-preview`). The CLI runner does not use it.
+  for LLM-based tweet classification. Get one from [crof.ai](https://crof.ai)
+  (this project's default `KIMI_BASE_URL`), or use Moonshot's own key instead.
+  `KIMI_BASE_URL` and `KIMI_MODEL` optionally override the endpoint (default
+  `https://crof.ai/v1`, or set to `https://api.moonshot.ai/v1` for Moonshot
+  directly) and model (default `kimi-k3-eco`). The CLI runner does not use it.
 
 ## Web UI (footprint platform)
 
