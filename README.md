@@ -28,7 +28,9 @@ Copy `.env.example` to `.env` and fill in:
 - `APIFY` — Apify API token. Get one from [Apify Console → Integrations](https://console.apify.com/account/integrations).
 - `ACTOR_ID` — the Apify actor to run (default: a Twitter tweets scraper; returns tweets only, no bio/avatar fields).
 - `USER_ID` — default audit subject (grants nothing — ownership verification is still required).
-- `KIMI_API` — Kimi API key for the web UI's LLM classification. Get one from [crof.ai](https://crof.ai), or use Moonshot directly via `KIMI_BASE_URL=https://api.moonshot.ai/v1`. Optional — falls back to rule-based classification.
+- `API_KEY` — W&B Inference API key for the web UI's Kimi classification (`KIMI_BASE_URL=https://api.inference.wandb.ai/v1`, `KIMI_MODEL=moonshotai/Kimi-K2.6` are the defaults). Optional — falls back to rule-based classification.
+
+Step-by-step run instructions: see [RUNNING.md](RUNNING.md).
 
 Runtime code is stdlib-only; `.env` values are never printed.
 

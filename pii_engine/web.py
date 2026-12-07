@@ -10,7 +10,7 @@ Stdlib-only HTTP server (ThreadingHTTPServer). Flow:
     GET  /download/<id> -> Excel export (.xlsx)
 
 The audit job collects public tweets via ApifySource, classifies them with the
-Kimi API (pii_engine.kimi) when KIMI_API is configured — otherwise the
+Kimi API (pii_engine.kimi) when API_KEY is configured — otherwise the
 rule-based taxonomy is the fallback — and renders an Arabic RTL report
 mirroring the sample OSINT footprint PDF. Reports live in memory only; the
 web path persists nothing.
@@ -51,102 +51,228 @@ STAGE_PERCENT = {"collect": 25, "classify": 65, "report": 90}
 
 SENSITIVE_NOTE_AR = "فئة حساسة (L5/L6): تُعرض الأدلة كما وردت حرفيًا دون أي استنتاج."
 
+FONTS_HREF = (
+    "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700"
+    "&family=JetBrains+Mono:wght@400;700&family=Silkscreen:wght@400;700&display=swap"
+)
+
+# Visual identity follows the DFH poster: white paper, KSU green, orange
+# accents, red for HIGH risk, pixel display type and monospace body text.
 CSS = """
+:root { --green: #1d7a35; --green-d: #145c26; --green-l: #e9f4ec;
+        --orange: #c8721a; --orange-l: #fbf0e3; --red: #c62f2f; --red-l: #fcecec;
+        --ink: #1b1b1b; --muted: #6d6d6d; --line: #d6d6d6; --paper: #ffffff;
+        --pixel: "Silkscreen", "Consolas", monospace;
+        --mono: "JetBrains Mono", "IBM Plex Sans Arabic", "Consolas", "Tahoma", monospace;
+        --arabic: "IBM Plex Sans Arabic", "Tahoma", sans-serif; }
 * { box-sizing: border-box; }
-body { margin: 0; background: #0d1117; color: #e6edf3;
-       font-family: "Segoe UI", Tahoma, Arial, sans-serif; line-height: 1.7; }
-.wrap { max-width: 960px; margin: 0 auto; padding: 32px 16px 64px; }
-.card { background: #161b22; border: 1px solid #30363d; border-radius: 12px;
-        padding: 24px; margin-bottom: 24px; }
-h1 { color: #f0b429; font-size: 1.6rem; margin: 0 0 8px; }
-h2 { color: #58a6ff; font-size: 1.25rem; border-bottom: 1px solid #30363d;
-     padding-bottom: 8px; margin-top: 0; }
-.muted { color: #8b949e; font-size: .9rem; }
-input[type=text] { width: 100%; padding: 12px 14px; font-size: 1.1rem;
-                   background: #0d1117; color: #e6edf3; border: 1px solid #30363d;
-                   border-radius: 8px; direction: ltr; text-align: left; }
-button { margin-top: 16px; padding: 12px 32px; font-size: 1.1rem; font-weight: bold;
-         color: #0d1117; background: #f0b429; border: 0; border-radius: 8px;
-         cursor: pointer; }
-button:hover { background: #ffc94d; }
-.btn-secondary { background: #21262d; color: #58a6ff; border: 1px solid #30363d; }
-.btn-secondary:hover { background: #30363d; }
+body { margin: 0; background: var(--paper); color: var(--ink);
+       font-family: var(--arabic); line-height: 1.75; font-size: 15px; }
+.en, .prompt, .tag, .scan-row, .foot, .pct, .term .st, .term .n, .steps-list b,
+.risk-top > span:first-child, .panel-title > span:first-child, .lvl-row .code,
+.lvl-row .count, .sev .count, td.en, .uni .en { font-family: var(--mono); }
+.wrap { max-width: 1000px; margin: 0 auto; padding: 24px 20px 48px; }
+.en { direction: ltr; unicode-bidi: isolate; }
+td.en { text-align: right; }
+.ar { font-family: var(--arabic); }
+.muted { color: var(--muted); font-size: .88rem; }
+a { color: var(--green); }
+
+/* masthead ------------------------------------------------------------ */
+.uni { text-align: center; color: var(--green); letter-spacing: .25em;
+       font-size: .8rem; font-weight: 700; line-height: 1.9; }
+.uni .ar { letter-spacing: 0; color: var(--ink); font-weight: 400; font-size: .85rem; }
+.rule { border: 0; border-top: 1px solid var(--line); margin: 18px 0 22px; }
+.hero { text-align: center; margin-bottom: 28px; }
+.prompt { color: var(--muted); letter-spacing: .08em; }
+.prompt b { color: var(--orange); font-weight: 400; }
+.logo { font-family: var(--pixel); font-weight: 700; color: var(--green);
+        font-size: clamp(64px, 14vw, 128px); line-height: 1.05; letter-spacing: .04em; }
+.logo i { color: var(--orange); font-style: normal; }
+.name { font-family: var(--pixel); font-weight: 700; color: var(--green);
+        font-size: clamp(20px, 4vw, 34px); letter-spacing: .08em; }
+.name em { color: var(--orange); font-style: normal; }
+.name-ar { font-family: var(--arabic); font-weight: 700; font-size: clamp(26px, 5vw, 40px);
+           line-height: 1.4; }
+.tag { letter-spacing: .12em; margin-top: 6px; }
+.cursor { display: inline-block; width: .55em; height: 1.05em; background: var(--green);
+          vertical-align: -.15em; margin-inline-start: 4px; animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px;
+          direction: ltr; flex-wrap: wrap; }
+.topbar .mini { font-family: var(--pixel); font-weight: 700; color: var(--green);
+                font-size: 2.2rem; line-height: 1; text-decoration: none; }
+.topbar .mini i { color: var(--orange); font-style: normal; }
+.topbar .mini small { display: block; font-size: .7rem; letter-spacing: .1em; margin-top: 4px; }
+.topbar .mini small em { color: var(--orange); font-style: normal; }
+
+/* window cards ---------------------------------------------------------- */
+.win { border: 1.5px solid var(--green); background: var(--paper); margin-bottom: 22px; }
+.win-bar { display: flex; justify-content: space-between; direction: ltr;
+           background: var(--green); color: #fff; padding: 5px 12px;
+           font-family: var(--pixel); font-size: .85rem; letter-spacing: .08em; }
+.win-body { padding: 18px 22px 22px; }
+.win-head { display: flex; justify-content: space-between; align-items: baseline;
+            direction: ltr; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.win-head h2 { font-family: var(--pixel); font-weight: 700; color: var(--green);
+               font-size: 1.7rem; margin: 0; letter-spacing: .04em; line-height: 1.2; }
+.win-head .ar-label { font-family: var(--arabic); color: var(--muted); font-size: 1.05rem; }
+.win.danger { border-color: var(--red); }
+.win.danger .win-bar { background: var(--red); }
+.win.danger .win-head h2 { color: var(--red); }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+.grid2 > .win { margin-bottom: 0; }
+.grid2 + * { margin-top: 22px; }
+@media (max-width: 720px) { .grid2 { grid-template-columns: 1fr; } }
+h3 { font-family: var(--arabic); font-size: 1.05rem; color: var(--green-d);
+     margin: 22px 0 8px; }
+h3::before { content: "> "; color: var(--orange); font-family: var(--mono); }
+.steps-list { list-style: none; padding: 0; margin: 0; }
+.steps-list li { margin: 4px 0; }
+.steps-list b { color: var(--orange); font-family: var(--mono); margin-inline-end: 8px; }
+ol.arrow, ul.arrow { list-style: none; padding: 0; margin: 0; }
+ol.arrow li, ul.arrow li { padding: 4px 0; font-family: var(--arabic); }
+ol.arrow li::before, ul.arrow li::before { content: "> "; color: var(--orange);
+                                           font-family: var(--mono); }
+
+/* form ------------------------------------------------------------------- */
+.scan-row { display: flex; direction: ltr; border: 2px solid var(--green); }
+.scan-row label { background: var(--green-l); color: var(--green); padding: 12px 14px;
+                  white-space: nowrap; border-right: 2px solid var(--green); }
+.scan-row input { flex: 1; min-width: 0; border: 0; padding: 12px 14px; font: inherit;
+                  font-size: 1.1rem; color: var(--ink); outline: none; background: #fff; }
+button, .btn { display: inline-block; margin-top: 16px; padding: 11px 28px; font: inherit;
+               font-weight: 700; letter-spacing: .06em; color: #fff; background: var(--green);
+               border: 2px solid var(--green); border-radius: 0; cursor: pointer;
+               text-decoration: none; }
+button:hover, .btn:hover { background: var(--green-d); border-color: var(--green-d); }
+.btn-secondary { background: #fff; color: var(--green); }
+.btn-secondary:hover { background: var(--green-l); }
+
+/* tables, badges, evidence ---------------------------------------------- */
 table { width: 100%; border-collapse: collapse; }
-th, td { padding: 8px 10px; border-bottom: 1px solid #30363d; text-align: right; }
-th { color: #58a6ff; }
-.badge { display: inline-block; padding: 2px 10px; border-radius: 999px;
-         font-size: .8rem; font-weight: bold; }
-.lvl1, .lvl2, .lvl3 { background: #1f6feb33; color: #58a6ff; }
-.lvl4 { background: #f0b42933; color: #f0b429; }
-.lvl5, .lvl6 { background: #f8514933; color: #f85149; }
-.conf-high { background: #23863633; color: #3fb950; }
-.conf-medium { background: #f0b42933; color: #f0b429; }
-.conf-low { background: #f8514933; color: #f85149; }
-blockquote { margin: 8px 0; padding: 8px 14px; background: #0d1117;
-             border-right: 3px solid #58a6ff; border-radius: 6px;
+th, td { padding: 8px 10px; border-bottom: 1px dashed var(--line); text-align: right; }
+th { color: var(--green); font-size: .85rem; letter-spacing: .04em;
+     border-bottom: 1.5px solid var(--green); }
+.badge { display: inline-block; padding: 1px 9px; font-size: .78rem; font-weight: 700;
+         border: 1.5px solid currentColor; white-space: nowrap; }
+.lvl1, .lvl2, .lvl3 { background: var(--green-l); color: var(--green); }
+.lvl4 { background: var(--orange-l); color: var(--orange); }
+.lvl5, .lvl6 { background: var(--red-l); color: var(--red); }
+.conf-high { background: var(--green-l); color: var(--green); }
+.conf-medium { background: var(--orange-l); color: var(--orange); }
+.conf-low { background: #f1f1f1; color: var(--muted); }
+.finding { border-top: 1px dashed var(--line); padding-top: 4px; }
+.finding:first-of-type { border-top: 0; }
+blockquote { margin: 8px 0; padding: 8px 14px; background: #f6f8f6;
+             border-right: 3px solid var(--green); font-family: var(--arabic);
              white-space: pre-wrap; word-break: break-word; }
-.bars { display: flex; align-items: flex-end; gap: 3px; height: 140px;
-        direction: ltr; }
-.bar { flex: 1; background: #1f6feb; border-radius: 3px 3px 0 0; min-height: 2px;
-       position: relative; }
-.bar.peak { background: #f0b429; }
+.alert { background: var(--orange-l); border: 1.5px solid var(--orange); padding: 12px 16px;
+         margin-bottom: 22px; font-family: var(--arabic); }
+.alert.error { background: var(--red-l); border-color: var(--red); margin-bottom: 0; }
+
+/* dashboard ------------------------------------------------------------- */
+.dash { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 720px) { .dash { grid-template-columns: 1fr; } }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tile { border: 1px solid var(--line); background: #fafafa; padding: 10px 14px; }
+.tile .num { font-family: var(--pixel); font-weight: 700; font-size: 2rem;
+             color: var(--green); line-height: 1.1; text-align: left; }
+.tile .desc { font-family: var(--arabic); font-size: .8rem; color: var(--muted); }
+.risk { border: 1.5px solid var(--green); background: var(--green-l); padding: 12px 16px; }
+.risk.medium { border-color: var(--orange); background: var(--orange-l); }
+.risk.high { border-color: var(--red); background: var(--red-l); }
+.risk-top { display: flex; justify-content: space-between; direction: ltr;
+            font-size: .72rem; letter-spacing: .1em; color: var(--muted); }
+.risk-word { font-family: var(--pixel); font-weight: 700; font-size: 3rem; line-height: 1.1;
+             color: var(--green); direction: ltr; text-align: left; }
+.risk.medium .risk-word { color: var(--orange); }
+.risk.high .risk-word { color: var(--red); }
+.risk-sub { font-family: var(--arabic); font-size: .9rem; }
+.strip { display: flex; gap: 4px; direction: ltr; margin-top: 10px; }
+.strip span { flex: 1; text-align: center; font-size: .72rem; font-weight: 700;
+              border: 1.5px solid var(--line); background: #fff; color: var(--muted); }
+.strip .on.l1, .strip .on.l2, .strip .on.l3 { background: var(--green); border-color: var(--green); color: #fff; }
+.strip .on.l4 { background: var(--orange); border-color: var(--orange); color: #fff; }
+.strip .on.l5, .strip .on.l6 { background: var(--red); border-color: var(--red); color: #fff; }
+.panel { border: 1px solid var(--line); padding: 12px 14px; }
+.panel-title { display: flex; justify-content: space-between; direction: ltr;
+               font-size: .72rem; letter-spacing: .1em; color: var(--orange);
+               margin-bottom: 8px; }
+.panel-title .ar { color: var(--ink); letter-spacing: 0; font-weight: 700; }
+.lvl-row { display: grid; grid-template-columns: 34px 1fr 90px 24px; gap: 8px;
+           align-items: center; direction: ltr; font-size: .8rem; padding: 2px 0; }
+.lvl-row .code { color: var(--green); font-weight: 700; }
+.lvl-row .label { font-family: var(--arabic); text-align: right; direction: rtl;
+                  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lvl-row .track { height: 8px; background: #eee; }
+.lvl-row .fill { height: 100%; background: var(--green); }
+.lvl-row.l4 .fill { background: var(--orange); }
+.lvl-row.l5 .fill, .lvl-row.l6 .fill { background: var(--red); }
+.lvl-row .count { text-align: right; font-weight: 700; }
+.sev { display: flex; justify-content: space-between; align-items: center; direction: ltr;
+       border: 1.5px solid var(--green); padding: 6px 12px; margin-bottom: 8px; }
+.sev:last-child { margin-bottom: 0; }
+.sev b { font-family: var(--pixel); font-size: 1.15rem; color: var(--green); }
+.sev .ar { font-size: .85rem; }
+.sev .count { font-weight: 700; font-size: 1.1rem; }
+.sev.medium { border-color: var(--orange); }
+.sev.medium b { color: var(--orange); }
+.sev.high { border-color: var(--red); }
+.sev.high b { color: var(--red); }
+
+/* activity charts ------------------------------------------------------- */
+.bars { display: flex; align-items: flex-end; gap: 3px; height: 140px; direction: ltr; }
+.bar { flex: 1; background: var(--green); min-height: 2px; position: relative; }
+.bar.peak { background: var(--orange); }
 .bar span { position: absolute; bottom: -22px; left: 0; right: 0; text-align: center;
-            font-size: .65rem; color: #8b949e; }
+            font-size: .65rem; color: var(--muted); }
 .chart-labels { height: 26px; }
 .weekday-bars { display: flex; align-items: flex-end; gap: 6px; height: 120px;
-                direction: ltr; margin: 16px 0; }
-.weekday-bars .wbar { flex: 1; background: #238636; border-radius: 4px 4px 0 0;
-                      min-height: 3px; position: relative; text-align: center; }
-.weekday-bars .wbar.peak { background: #f0b429; }
+                direction: ltr; margin: 24px 0 36px; }
+.weekday-bars .wbar { flex: 1; background: var(--green); min-height: 3px;
+                      position: relative; text-align: center; }
+.weekday-bars .wbar.peak { background: var(--orange); }
 .weekday-bars .wbar span { position: absolute; bottom: -24px; left: 0; right: 0;
-                           font-size: .7rem; color: #8b949e; }
+                           font-size: .7rem; color: var(--muted); font-family: var(--arabic); }
 .weekday-bars .wbar em { position: absolute; top: -20px; left: 0; right: 0;
-                         font-size: .75rem; font-style: normal; color: #e6edf3; }
+                         font-size: .75rem; font-style: normal; }
 .timeline { margin: 16px 0; }
 .tl-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-.tl-label { width: 160px; flex-shrink: 0; font-size: .85rem; color: #e6edf3;
-            text-align: left; overflow: hidden; text-overflow: ellipsis;
-            white-space: nowrap; }
-.tl-track { flex: 1; height: 28px; background: #0d1117; border-radius: 6px;
-            display: flex; overflow: hidden; border: 1px solid #30363d; }
+.tl-label { width: 170px; flex-shrink: 0; font-size: .82rem; text-align: left;
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-track { flex: 1; height: 26px; background: #f3f3f3; display: flex; overflow: hidden;
+            border: 1px solid var(--line); }
 .tl-seg { height: 100%; display: flex; align-items: center; justify-content: center;
-          font-size: .7rem; color: #fff; font-weight: bold; min-width: 0; }
+          font-size: .7rem; color: #fff; font-weight: 700; min-width: 0; }
 .tl-legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px;
-             font-size: .8rem; color: #8b949e; }
+             font-size: .8rem; color: var(--muted); }
 .tl-legend span { display: inline-flex; align-items: center; gap: 4px; }
-.tl-legend i { width: 14px; height: 14px; border-radius: 3px; display: inline-block; }
-.meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 16px 0; }
-.meta-card { background: #0d1117; border: 1px solid #30363d; border-radius: 8px;
-             padding: 14px; text-align: center; }
-.meta-card .num { font-size: 1.8rem; font-weight: bold; color: #f0b429; }
-.meta-card .desc { font-size: .8rem; color: #8b949e; margin-top: 4px; }
-@media (max-width: 600px) { .meta-grid { grid-template-columns: 1fr; } }
-.alert { background: #f0b42922; border: 1px solid #f0b429; border-radius: 8px;
-         padding: 12px 16px; }
-.spinner-ring { width: 64px; height: 64px; border: 5px solid #30363d;
-             border-top-color: #f0b429; border-radius: 50%; margin: 0 auto;
-             animation: spin 1s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-@keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .4; } }
-@keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
-.progress-track { width: 100%; height: 10px; background: #21262d; border-radius: 6px;
-                  overflow: hidden; margin: 20px 0; }
-.progress-fill { height: 100%; border-radius: 6px;
-                 background: linear-gradient(90deg, #1f6feb, #f0b429, #1f6feb);
-                 background-size: 200% 100%;
-                 animation: shimmer 2s linear infinite;
-                 transition: width .5s ease; }
-.steps { display: flex; gap: 12px; margin: 24px 0; flex-wrap: wrap; }
-.step { flex: 1; min-width: 140px; text-align: center; padding: 14px 10px;
-        border: 1px solid #30363d; border-radius: 10px; background: #0d1117; }
-.step .icon { font-size: 1.5rem; margin-bottom: 6px; }
-.step .label { font-size: .85rem; color: #8b949e; }
-.step.active { border-color: #f0b429; background: #f0b42911; }
-.step.active .icon { animation: pulse 1.2s ease infinite; }
-.step.active .label { color: #f0b429; }
-.step.done { border-color: #238636; }
-.step.done .label { color: #3fb950; }
-a { color: #58a6ff; }
+.tl-legend i { width: 14px; height: 14px; display: inline-block; }
+.meta-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 6px 0 10px; }
+@media (max-width: 720px) { .meta-grid { grid-template-columns: 1fr 1fr; } }
+.meta-card { border: 1px solid var(--line); background: #fafafa; padding: 10px; text-align: center; }
+.meta-card .num { font-family: var(--pixel); font-size: 1.5rem; font-weight: 700; color: var(--green); }
+.meta-card .desc { font-size: .75rem; color: var(--muted); font-family: var(--arabic); }
+
+/* loading ---------------------------------------------------------------- */
+.term { background: #fbfbf8; border: 1px dashed var(--line); padding: 14px 16px; }
+.term .line { display: flex; gap: 10px; align-items: baseline; padding: 3px 0; }
+.term .st { direction: ltr; font-weight: 700; width: 44px; color: var(--muted); }
+.term .done .st { color: var(--green); }
+.term .active .st { color: var(--orange); animation: blink 1s steps(1) infinite; }
+.term .active { font-weight: 700; }
+.term .n { color: var(--orange); }
+.blocks { display: flex; gap: 3px; direction: ltr; margin: 18px 0 8px; }
+.blocks span { flex: 1; height: 16px; border: 1.5px solid var(--green); }
+.blocks span.on { background: var(--green); }
+.pct { direction: ltr; text-align: left; color: var(--green); font-weight: 700; }
+
+/* footer ----------------------------------------------------------------- */
+.foot { border-top: 1px solid var(--line); margin-top: 30px; padding-top: 14px;
+        display: flex; justify-content: space-between; direction: ltr; flex-wrap: wrap;
+        gap: 8px; font-size: .78rem; color: var(--muted); letter-spacing: .06em; }
+.foot b { color: var(--orange); font-weight: 400; }
 """
 
 
@@ -154,73 +280,156 @@ def _esc(value) -> str:
     return html.escape(str(value), quote=True)
 
 
+LOGO_HTML = "D<i>.</i>F<i>.</i>H<i>_</i>"
+
+
 def _page(title: str, body: str, *, refresh: int | None = None) -> str:
     meta = (
         f'<meta http-equiv="refresh" content="{refresh}">' if refresh else ""
+    )
+    footer = (
+        '<div class="foot"><span><b>&gt;</b> D.F.H — Digital Footprint Hunter</span>'
+        "<span>King Saud University · Applied Information Systems · ISY 497</span></div>"
     )
     return (
         "<!DOCTYPE html><html lang=\"ar\" dir=\"rtl\"><head>"
         '<meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        '<link rel="preconnect" href="https://fonts.googleapis.com">'
+        '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
+        f'<link rel="stylesheet" href="{FONTS_HREF}">'
         f"<title>{_esc(title)}</title>{meta}<style>{CSS}</style></head>"
-        f"<body><div class=\"wrap\">{body}</div></body></html>"
+        f"<body><div class=\"wrap\">{body}{footer}</div></body></html>"
+    )
+
+
+def _university() -> str:
+    return (
+        '<div class="uni"><div class="en">KING SAUD UNIVERSITY</div>'
+        '<div class="en">COLLEGE OF APPLIED COMPUTER SCIENCES</div>'
+        '<div class="ar">جامعة الملك سعود - كلية علوم الحاسب التطبيقي</div></div>'
+        '<hr class="rule">'
+    )
+
+
+def _hero() -> str:
+    return (
+        _university()
+        + '<div class="hero">'
+        '<div class="prompt en">C:\\&gt; <b>dfh --scan me</b></div>'
+        f'<div class="logo en">{LOGO_HTML}</div>'
+        '<div class="name en">DIGITAL FOOTPRINT <em>HUNTER</em></div>'
+        '<div class="name-ar">صائد البصمة الرقمية</div>'
+        '<div class="tag en">See what the internet knows about you.<span class="cursor"></span></div>'
+        "</div>"
+    )
+
+
+def _topbar(command: str) -> str:
+    return (
+        _university()
+        + '<div class="topbar">'
+        f'<a class="mini" href="/">{LOGO_HTML}'
+        "<small>DIGITAL FOOTPRINT <em>HUNTER</em></small></a>"
+        f'<div class="prompt en">C:\\&gt; <b>{_esc(command)}</b><span class="cursor"></span></div>'
+        "</div><hr class=\"rule\">"
+    )
+
+
+def _win(file: str, title_en: str, title_ar: str, body: str, cls: str = "") -> str:
+    return (
+        f'<section class="win {cls}">'
+        f'<div class="win-bar"><span>{_esc(file)}</span><span>[X]</span></div>'
+        '<div class="win-body">'
+        f'<div class="win-head"><h2>{_esc(title_en)}</h2>'
+        f'<span class="ar-label">{_esc(title_ar)}</span></div>'
+        f"{body}</div></section>"
     )
 
 
 def render_form(error: str | None = None) -> str:
     alert = f'<div class="alert">{_esc(error)}</div>' if error else ""
-    body = f"""
-<div class="card">
-  <h1>تقرير البصمة الرقمية — OSINT</h1>
-  <p class="muted">أدخل اسم المستخدم في تويتر (X) ليتم جمع تغريداته العامة
-  وتصنيف ما تكشفه من معلومات عبر نموذج Kimi، ثم إنشاء تقرير البصمة الكامل.</p>
-  {alert}
-  <form method="post" action="/audit">
-    <input type="text" name="username" placeholder="username" required
+    scan = f"""
+{alert}
+<p class="ar">أدخل اسم المستخدم في تويتر (X) ليتم جمع تغريداته العامة وتصنيف ما تكشفه
+من معلومات، ثم إنشاء تقرير البصمة الكامل.</p>
+<form method="post" action="/audit">
+  <div class="scan-row">
+    <label for="username">C:\\&gt; dfh --scan @</label>
+    <input type="text" id="username" name="username" placeholder="username" required
            autocomplete="off" pattern="[A-Za-z0-9_]{{1,15}}">
-    <button type="submit">إنشاء التقرير</button>
-  </form>
-</div>
-<p class="muted">التصنيف يتبع تصنيف الإفصاح سداسي المستويات (L1–L6).
-الفئات الحساسة تُعرض كأدلة فقط دون استنتاجات.</p>
-"""
-    return _page("تقرير البصمة الرقمية", body)
+  </div>
+  <button type="submit">[ ابدأ الفحص ]</button>
+</form>"""
+    problem = """
+<p class="ar">آثار عامة صغيرة، مثل تغريدة أو نبذة تعريفية، يمكن <b>ربطها معًا</b>
+لتكشف من أنت، وأين تعمل، وكيف يمكن الوصول إليك.</p>
+<p class="ar">يستغل المهاجمون ذلك في <b style="color:var(--orange)">الهندسة الاجتماعية</b>.</p>"""
+    how = """
+<ul class="steps-list ar">
+  <li><b>01</b>جمع التغريدات العامة فقط</li>
+  <li><b>02</b>كشف البيانات الحساسة (عربي + إنجليزي)</li>
+  <li><b>03</b>تقييم مستوى الخطورة (L1–L6)</li>
+  <li><b>04</b>تقرير مفصّل قابل للتصدير</li>
+</ul>"""
+    legend = """
+<div class="sev"><b>LOW</b><span class="ar">انكشاف محدود</span></div>
+<div class="sev medium"><b>MEDIUM</b><span class="ar">يمكن الربط والتواصل</span></div>
+<div class="sev high"><b>HIGH</b><span class="ar">معرّفات وفئات حساسة مكشوفة</span></div>"""
+    body = (
+        _hero()
+        + _win("SCAN.EXE", "START SCAN", "ابدأ الفحص", scan)
+        + '<div class="grid2">'
+        + _win("PROBLEM.TXT", "THE PROBLEM", "المشكلة", problem)
+        + _win("HOW.BAT", "HOW IT WORKS", "آلية العمل", how)
+        + "</div>"
+        + _win("RESULT.LOG", "RISK SCORE", "مستوى الخطورة", legend)
+        + '<p class="muted ar">فحص سلبي للبيانات العامة فقط. الفئات الحساسة تُعرض كأدلة '
+        "حرفية دون استنتاجات.</p>"
+    )
+    return _page("D.F.H — صائد البصمة الرقمية", body)
 
 
 def render_loading(subject: str, stage: str | None = None) -> str:
     stage = stage or "collect"
     pct = STAGE_PERCENT.get(stage, 10)
-    steps_html = []
-    for name, label, icon in STAGES:
-        css = "done" if STAGE_ORDER.get(name, 0) < STAGE_ORDER.get(stage, 0) \
-            else "active" if name == stage else ""
-        steps_html.append(
-            f'<div class="step {css}"><div class="icon">{icon}</div>'
-            f'<div class="label">{label}</div></div>'
+    lines = []
+    for index, (name, label, _icon) in enumerate(STAGES, start=1):
+        order, current = STAGE_ORDER.get(name, 0), STAGE_ORDER.get(stage, 0)
+        if order < current:
+            css, status = "done", "[OK]"
+        elif name == stage:
+            css, status = "active", "[..]"
+        else:
+            css, status = "", "[  ]"
+        lines.append(
+            f'<div class="line {css}"><span class="st">{status}</span>'
+            f'<span class="n">{index:02d}</span><span class="ar">{label}</span></div>'
         )
-    body = f"""
-<div class="card">
-  <h1>جارٍ إنشاء التقرير…</h1>
-  <div class="spinner-ring"></div>
-  <p>يتم الآن معالجة الحساب <b>@{_esc(subject)}</b> — تُحدَّث الصفحة تلقائيًا.</p>
-  <div class="steps">{"".join(steps_html)}</div>
-  <div class="progress-track">
-    <div class="progress-fill" style="width:{pct}%"></div>
-  </div>
-  <p class="muted">قد يستغرق هذا من دقيقة إلى دقيقتين حسب عدد التغريدات.</p>
-</div>
-"""
+    filled = round(pct / 5)
+    blocks = "".join(
+        f'<span class="{"on" if i < filled else ""}"></span>' for i in range(20)
+    )
+    inner = f"""
+<p class="ar">يتم الآن فحص الحساب <b class="en">@{_esc(subject)}</b> — تُحدَّث الصفحة تلقائيًا.</p>
+<div class="term">{"".join(lines)}</div>
+<div class="blocks">{blocks}</div>
+<div class="pct">{pct}%</div>
+<p class="muted ar">قد يستغرق هذا عدة دقائق حسب عدد التغريدات، فتصنيف Kimi يحتاج وقتًا للتحليل.</p>"""
+    body = _topbar(f"dfh --scan @{subject}") + _win(
+        "SCANNING.EXE", "SCANNING", "جارٍ إنشاء التقرير", inner
+    )
     return _page("جارٍ إنشاء التقرير", body, refresh=LOADING_REFRESH_SECONDS)
 
 
 def render_error(message: str) -> str:
-    body = f"""
-<div class="card">
-  <h1>تعذّر إنشاء التقرير</h1>
-  <div class="alert">{_esc(message)}</div>
-  <p><a href="/">← العودة إلى الصفحة الرئيسية</a></p>
-</div>
-"""
+    inner = (
+        f'<div class="alert error">{_esc(message)}</div>'
+        '<a class="btn btn-secondary" href="/">&lt; العودة إلى الصفحة الرئيسية</a>'
+    )
+    body = _topbar("dfh --scan") + _win(
+        "ERROR.LOG", "SCAN FAILED", "تعذّر إنشاء التقرير", inner, "danger"
+    )
     return _page("خطأ", body)
 
 
@@ -239,8 +448,8 @@ WEEKDAY_NAMES_AR = ["الإثنين", "الثلاثاء", "الأربعاء", "�
 
 # Distinct colors for device timeline segments
 _TIMELINE_COLORS = [
-    "#1f6feb", "#238636", "#f0b429", "#f85149", "#a371f7",
-    "#2b7fff", "#3fb950", "#d2a8ff", "#ffa657", "#ff7b72",
+    "#1d7a35", "#c8721a", "#c62f2f", "#4f9a62", "#e0a35a",
+    "#145c26", "#8a5214", "#86bf94", "#9e2626", "#555555",
 ]
 
 
@@ -274,7 +483,7 @@ def _weekday_chart(weekdays: list) -> str:
         is_peak = day == peak_day and count > 0
         css = "wbar peak" if is_peak else "wbar"
         name = WEEKDAY_NAMES_AR[day]
-        short = name[:3]
+        short = name
         title = f"{name} — {count} تغريدة"
         if is_peak:
             title += " (ذروة الأسبوع)"
@@ -377,27 +586,103 @@ def _device_timeline(clients_by_month: dict) -> str:
     return '<div class="timeline">' + "".join(rows) + legend + '</div>'
 
 
+RISK_LEVELS = {
+    "low": ("LOW", "انكشاف محدود"),
+    "medium": ("MEDIUM", "يمكن الربط والتواصل"),
+    "high": ("HIGH", "معرّفات وفئات حساسة مكشوفة"),
+}
+
+
+def _risk_of(level: int) -> str:
+    if level >= 5:
+        return "high"
+    if level == 4:
+        return "medium"
+    return "low"
+
+
+def _dashboard(report: dict) -> str:
+    findings = report["findings"]
+    profile = report["profile"]
+    levels = [int(f["level"]) for f in findings]
+    top = max(levels) if levels else 0
+    risk = _risk_of(top)
+    word, desc = RISK_LEVELS[risk]
+    sub = f"{desc} — أعلى مستوى L{top}" if top else "لم تُرصد انكشافات"
+
+    tiles = "".join(
+        f'<div class="tile"><div class="num">{num}</div><div class="desc">{label}</div></div>'
+        for num, label in (
+            (len(findings), "انكشاف مكتشف"),
+            (profile["tweets_analyzed"], "تغريدة محلَّلة"),
+            (len(report["mentions"]), "حساب مذكور"),
+            (len(report["domains"]), "رابط خارجي"),
+        )
+    )
+    strip = "".join(
+        f'<span class="l{lvl}{" on" if lvl <= top else ""}">L{lvl}</span>'
+        for lvl in range(1, 7)
+    )
+    risk_tile = (
+        f'<div class="risk {risk}"><div class="risk-top"><span>RISK SCORE</span>'
+        '<span class="ar">مستوى الخطورة</span></div>'
+        f'<div class="risk-word">{word}</div><div class="risk-sub">{_esc(sub)}</div>'
+        f'<div class="strip">{strip}</div></div>'
+    )
+
+    counts = {lvl: levels.count(lvl) for lvl in range(1, 7)}
+    peak = max(counts.values()) or 1
+    level_rows = "".join(
+        f'<div class="lvl-row l{lvl}"><span class="code">L{lvl}</span>'
+        f'<span class="label">{_esc(LEVEL_LABELS_AR[lvl])}</span>'
+        f'<span class="track"><span class="fill" style="display:block;width:{round(counts[lvl] / peak * 100)}%"></span></span>'
+        f'<span class="count">{counts[lvl]}</span></div>'
+        for lvl in range(1, 7)
+    )
+    sev_counts = {"low": 0, "medium": 0, "high": 0}
+    for lvl in levels:
+        sev_counts[_risk_of(lvl)] += 1
+    sev_rows = "".join(
+        f'<div class="sev {key}"><b>{RISK_LEVELS[key][0]}</b>'
+        f'<span class="ar">{RISK_LEVELS[key][1]}</span>'
+        f'<span class="count">{sev_counts[key]}</span></div>'
+        for key in ("low", "medium", "high")
+    )
+    inner = (
+        f'<div class="dash"><div class="tiles">{tiles}</div>{risk_tile}'
+        '<div class="panel"><div class="panel-title"><span>&gt; DISCLOSURE LEVELS</span>'
+        f'<span class="ar">مستويات الإفصاح</span></div>{level_rows}</div>'
+        '<div class="panel"><div class="panel-title"><span>&gt; RISK BREAKDOWN</span>'
+        f'<span class="ar">توزيع الخطورة</span></div>{sev_rows}</div></div>'
+    )
+    return _win(
+        "DASHBOARD.EXE", "DASHBOARD", f"@{profile['handle']} — لوحة المؤشرات", inner
+    )
+
+
 def render_report(report: dict) -> str:
     profile = report["profile"]
-    parts = []
+    parts = [_topbar(f"dfh --scan @{report['subject']}"), _dashboard(report)]
 
-    # --- header -----------------------------------------------------------
+    # --- subject info ----------------------------------------------------
     classifier = "Kimi AI" if report["kimi_used"] else "التصنيف القاعدي المدمج"
     display = profile.get("display_name") or "غير متاح"
     parts.append(
-        f"""
-<div class="card">
-  <h1>تقرير البصمة الرقمية — OSINT</h1>
-  <table>
-    <tr><th>الحساب</th><td>@{_esc(profile['handle'])}</td></tr>
-    <tr><th>الاسم المعروض</th><td>{_esc(display)}</td></tr>
-    <tr><th>التغريدات المحلَّلة</th><td>{profile['tweets_analyzed']}</td></tr>
-    <tr><th>أقدم تغريدة</th><td>{_esc(_fmt_dt(profile.get('oldest_tweet')))}</td></tr>
-    <tr><th>أحدث تغريدة</th><td>{_esc(_fmt_dt(profile.get('newest_tweet')))}</td></tr>
-    <tr><th>وقت إنشاء التقرير</th><td>{_esc(_fmt_dt(report['generated_at']))}</td></tr>
-    <tr><th>المصنِّف</th><td>{_esc(classifier)}</td></tr>
-  </table>
-</div>"""
+        _win(
+            "SUBJECT.DAT",
+            "SUBJECT",
+            "بيانات الحساب",
+            f"""
+<table>
+  <tr><th>الحساب</th><td class="en">@{_esc(profile['handle'])}</td></tr>
+  <tr><th>الاسم المعروض</th><td>{_esc(display)}</td></tr>
+  <tr><th>التغريدات المحلَّلة</th><td>{profile['tweets_analyzed']}</td></tr>
+  <tr><th>أقدم تغريدة</th><td class="en">{_esc(_fmt_dt(profile.get('oldest_tweet')))}</td></tr>
+  <tr><th>أحدث تغريدة</th><td class="en">{_esc(_fmt_dt(profile.get('newest_tweet')))}</td></tr>
+  <tr><th>وقت إنشاء التقرير</th><td class="en">{_esc(_fmt_dt(report['generated_at']))}</td></tr>
+  <tr><th>المصنِّف</th><td>{_esc(classifier)}</td></tr>
+</table>""",
+        )
     )
     if not report["kimi_used"]:
         if report.get("kimi_error"):
@@ -407,34 +692,36 @@ def render_report(report: dict) -> str:
             )
         else:
             parts.append(
-                '<div class="alert">مفتاح KIMI_API غير مُعدّ — عُرضت نتائج '
+                '<div class="alert">مفتاح API_KEY غير مُعدّ — عُرضت نتائج '
                 "التصنيف القاعدي المدمج بدلًا من تصنيف Kimi.</div>"
             )
 
     # --- summary & attack value -------------------------------------------
     if report.get("summary"):
         parts.append(
-            f'<div class="card"><h2>الملخص التنفيذي</h2><p>{_esc(report["summary"])}</p></div>'
+            _win("SUMMARY.TXT", "SUMMARY", "الملخص التنفيذي",
+                 f'<p class="ar">{_esc(report["summary"])}</p>')
         )
     if report.get("attack_value"):
         items = "".join(f"<li>{_esc(point)}</li>" for point in report["attack_value"])
         parts.append(
-            f'<div class="card"><h2>قيمة الهجوم (Attack Value)</h2><ol>{items}</ol></div>'
+            _win("ATTACK.LOG", "ATTACK VALUE", "قيمة الهجوم",
+                 f'<ol class="arrow">{items}</ol>', "danger")
         )
 
     # --- findings table ---------------------------------------------------
     rows = []
     for finding in report["findings"]:
         conf = finding.get("confidence", "medium")
-        conf_class = f"conf-{conf}"
         conf_text = CONFIDENCE_LABELS_AR.get(conf, conf)
         rows.append(
             "<tr>"
-            f"<td>{_esc(finding['id'])}</td>"
-            f"<td>{_esc(finding['title_ar'])}<br><span class='muted'>{_esc(finding['category'])}</span></td>"
+            f"<td class='en'>{_esc(finding['id'])}</td>"
+            f"<td class='ar'>{_esc(finding['title_ar'])}<br>"
+            f"<span class='muted en'>{_esc(finding['category'])}</span></td>"
             f"<td><span class='badge lvl{finding['level']}'>L{finding['level']} — "
             f"{_esc(LEVEL_LABELS_AR[finding['level']])}</span></td>"
-            f"<td><span class='badge {conf_class}'>{_esc(conf_text)}</span></td>"
+            f"<td><span class='badge conf-{conf}'>{_esc(conf_text)}</span></td>"
             f"<td>{len(finding['evidence'])}</td>"
             "</tr>"
         )
@@ -445,27 +732,25 @@ def render_report(report: dict) -> str:
         if rows
         else "<p class='muted'>لم يتم العثور على انكشافات في التغريدات المحلَّلة.</p>"
     )
-    parts.append(f'<div class="card"><h2>جدول النتائج</h2>{findings_table}</div>')
+    parts.append(_win("FINDINGS.CSV", "FINDINGS", "جدول النتائج", findings_table))
 
     # --- finding details --------------------------------------------------
     details = []
     for finding in report["findings"]:
         evidence = "".join(f"<blockquote>{_esc(e)}</blockquote>" for e in finding["evidence"])
         note = (
-            f'<p class="muted">{SENSITIVE_NOTE_AR}</p>' if finding["sensitive"] else ""
+            f'<p class="muted ar">{SENSITIVE_NOTE_AR}</p>' if finding["sensitive"] else ""
         )
         conf = finding.get("confidence", "medium")
         conf_text = CONFIDENCE_LABELS_AR.get(conf, conf)
         details.append(
-            f"<h3>{_esc(finding['id'])} — {_esc(finding['title_ar'])} "
+            f"<div class='finding'><h3>{_esc(finding['id'])} — {_esc(finding['title_ar'])} "
             f"<span class='badge lvl{finding['level']}'>L{finding['level']}</span> "
             f"<span class='badge conf-{conf}'>موثوقية: {_esc(conf_text)}</span></h3>"
-            f"{note}{evidence}"
+            f"{note}{evidence}</div>"
         )
     if details:
-        parts.append(
-            f'<div class="card"><h2>تفاصيل النتائج</h2>{"".join(details)}</div>'
-        )
+        parts.append(_win("EVIDENCE.TXT", "EVIDENCE", "تفاصيل النتائج", "".join(details)))
 
     # --- activity ----------------------------------------------------------
     activity = report["activity"]
@@ -477,24 +762,22 @@ def render_report(report: dict) -> str:
     peak_day_val = max(weekdays) if weekdays else 0
     peak_day = weekdays.index(peak_day_val) if peak_day_val else 0
 
-    # Summary stat cards
     stat_cards = ""
     if total_tweets:
         stat_cards = f"""
 <div class="meta-grid">
-  <div class="meta-card"><div class="num">{total_tweets}</div><div class="desc">إجمالي التغريدات ذات الطابع الزمني</div></div>
+  <div class="meta-card"><div class="num">{total_tweets}</div><div class="desc">تغريدات ذات طابع زمني</div></div>
   <div class="meta-card"><div class="num">{peak_hour:02d}:00</div><div class="desc">ساعة الذروة (UTC) — {peak_hour_val} تغريدة</div></div>
   <div class="meta-card"><div class="num">{WEEKDAY_NAMES_AR[peak_day]}</div><div class="desc">أكثر يوم نشاطًا — {peak_day_val} تغريدة</div></div>
-  <div class="meta-card"><div class="num">{len(activity.get('clients', []))}</div><div class="desc">عدد الأجهزة/التطبيقات</div></div>
+  <div class="meta-card"><div class="num">{len(activity.get('clients', []))}</div><div class="desc">الأجهزة والتطبيقات</div></div>
 </div>"""
 
     activity_html = stat_cards
     activity_html += f"<h3>توزيع ساعات النشر (UTC)</h3>{_hours_chart(hours)}"
     activity_html += f"<h3>النشاط حسب أيام الأسبوع</h3>{_weekday_chart(weekdays)}"
-
     if activity["months"]:
         rows = "".join(
-            f"<tr><td>{_esc(month)}</td><td>{count}</td></tr>"
+            f"<tr><td class='en'>{_esc(month)}</td><td>{count}</td></tr>"
             for month, count in activity["months"]
         )
         activity_html += (
@@ -503,7 +786,7 @@ def render_report(report: dict) -> str:
         )
     if activity["clients"]:
         rows = "".join(
-            f"<tr><td>{_esc(name)}</td><td>{count}</td></tr>"
+            f"<tr><td class='en'>{_esc(name)}</td><td>{count}</td></tr>"
             for name, count in activity["clients"]
         )
         activity_html += (
@@ -516,53 +799,56 @@ def render_report(report: dict) -> str:
             "<h3>التسلسل الزمني لاستخدام الأجهزة</h3>"
             + _device_timeline(clients_by_month)
         )
-    parts.append(f'<div class="card"><h2>تحليل النشاط والبيانات الوصفية</h2>{activity_html}</div>')
+    parts.append(
+        _win("ACTIVITY.LOG", "ACTIVITY", "تحليل النشاط والبيانات الوصفية", activity_html)
+    )
 
     # --- mentions & domains -------------------------------------------------
+    pivots = []
     if report["mentions"]:
         rows = "".join(
-            f"<tr><td>@{_esc(handle)}</td><td>{count}</td></tr>"
+            f"<tr><td class='en'>@{_esc(handle)}</td><td>{count}</td></tr>"
             for handle, count in report["mentions"]
         )
-        parts.append(
-            '<div class="card"><h2>الحسابات المذكورة (Pivots)</h2>'
-            "<table><tr><th>الحساب</th><th>مرات الذكر</th></tr>"
-            f"{rows}</table></div>"
+        pivots.append(
+            _win("PIVOTS.LST", "MENTIONS", "الحسابات المذكورة",
+                 "<table><tr><th>الحساب</th><th>مرات الذكر</th></tr>"
+                 f"{rows}</table>")
         )
     if report["domains"]:
         rows = "".join(
-            f"<tr><td>{_esc(domain)}</td><td>{count}</td></tr>"
+            f"<tr><td class='en'>{_esc(domain)}</td><td>{count}</td></tr>"
             for domain, count in report["domains"]
         )
-        parts.append(
-            '<div class="card"><h2>الروابط الخارجية</h2>'
-            "<table><tr><th>النطاق</th><th>المرات</th></tr>"
-            f"{rows}</table></div>"
+        pivots.append(
+            _win("LINKS.LST", "LINKS", "الروابط الخارجية",
+                 "<table><tr><th>النطاق</th><th>المرات</th></tr>"
+                 f"{rows}</table>")
         )
+    if len(pivots) == 2:
+        parts.append('<div class="grid2">' + "".join(pivots) + "</div>")
+    else:
+        parts.extend(pivots)
 
     # --- download & methodology ---------------------------------------------
-    parts.append(
-        f"""
-<div class="card">
-  <h2>تصدير التقرير</h2>
-  <p class="muted">حمّل نسخة Excel (.xlsx) من هذا التقرير.</p>
-  <a href="/download/{report.get('_job_id', '')}">
-    <button class="btn-secondary" type="button">تحميل Excel</button>
-  </a>
-</div>"""
+    export = (
+        '<p class="muted ar">حمّل نسخة Excel (.xlsx) من هذا التقرير.</p>'
+        f'<a class="btn" href="/download/{report.get("_job_id", "")}">[ تحميل Excel ]</a> '
+        '<a class="btn btn-secondary" href="/">[ فحص جديد ]</a>'
+    )
+    method = (
+        '<p class="muted ar">جُمعت البيانات من التغريدات العامة عبر Apify وصُنّفت بواسطة '
+        "نموذج Kimi وفق تصنيف الإفصاح سداسي المستويات. الفئات الحساسة (L5/L6) تُعرض "
+        "كأدلة حرفية فقط دون استنتاجات. لا يُخزَّن أي محتوى على الخادم — يبقى التقرير "
+        "في الذاكرة ويُفقد عند إعادة تشغيل الخدمة.</p>"
     )
     parts.append(
-        """
-<div class="card">
-  <h2>المنهجية</h2>
-  <p class="muted">جُمعت البيانات من التغريدات العامة عبر Apify وصُنّفت بواسطة
-  نموذج Kimi وفق تصنيف الإفصاح سداسي المستويات. الفئات الحساسة (L5/L6) تُعرض
-  كأدلة حرفية فقط دون استنتاجات. لا يُخزَّن أي محتوى على الخادم — يبقى التقرير
-  في الذاكرة ويُفقد عند إعادة تشغيل الخدمة.</p>
-  <p><a href="/">← تقرير جديد</a></p>
-</div>"""
+        '<div class="grid2">'
+        + _win("EXPORT.BAT", "EXPORT", "تصدير التقرير", export)
+        + _win("README.TXT", "METHOD", "المنهجية", method)
+        + "</div>"
     )
-    return _page(f"تقرير البصمة — @{report['subject']}", "".join(parts))
+    return _page(f"D.F.H — @{report['subject']}", "".join(parts))
 
 
 # --------------------------------------------------------------------------
@@ -576,6 +862,13 @@ def sanitize_username(raw: str) -> str | None:
     return handle if USERNAME_RE.match(handle) else None
 
 
+NO_TWEETS_MESSAGE = (
+    "لم يُرجع Apify أي تغريدات لهذا الحساب. تأكد من صحة اسم المستخدم وأن الحساب "
+    "عام، ومن أن ACTOR_ID في ملف .env يشير إلى أداة جمع مدعومة ولديك رصيد كافٍ في Apify. "
+    "الخطة المجانية في Apify محدودة بعدد تشغيلات شهري، وقد تُرجع الأداة نتائج فارغة عند تجاوزه."
+)
+
+
 def run_audit_job(subject: str, *, source, kimi_client=None, taxonomy=None) -> dict:
     """Collect -> classify (Kimi, else rule-based fallback) -> report dict.
 
@@ -587,6 +880,8 @@ def run_audit_job(subject: str, *, source, kimi_client=None, taxonomy=None) -> d
     except Exception as exc:
         raise RuntimeError(f"فشل جمع التغريدات عبر Apify: {exc}") from exc
     tweets = [r.data for r in records if r.kind == "post"]
+    if not tweets:
+        raise RuntimeError(NO_TWEETS_MESSAGE)
 
     kimi_data = None
     kimi_error = None
@@ -643,6 +938,8 @@ def create_server(
             except Exception as exc:
                 raise RuntimeError(f"فشل جمع التغريدات عبر Apify: {exc}") from exc
             tweets = [r.data for r in records if r.kind == "post"]
+            if not tweets:
+                raise RuntimeError(NO_TWEETS_MESSAGE)
 
             with lock:
                 jobs[job_id]["stage"] = "classify"

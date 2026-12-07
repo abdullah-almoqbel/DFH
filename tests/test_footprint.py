@@ -35,7 +35,7 @@ from pii_engine.web import (
 
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch):
-    for var in ("KIMI_API", "KIMI_BASE_URL", "KIMI_MODEL"):
+    for var in ("API_KEY", "KIMI_API", "KIMI_BASE_URL", "KIMI_MODEL"):
         monkeypatch.delenv(var, raising=False)
 
 
@@ -409,3 +409,109 @@ def test_http_server_end_to_end():
     finally:
         server.shutdown()
         server.server_close()
+
+
+# --------------------------------------------------------------------------
+# kimi.py — reasoning-model hardening
+# --------------------------------------------------------------------------
+
+
+def test_kimi_sends_max_tokens_and_reports_truncation():
+    sent = {}
+
+    def transport(method, url, headers, body):
+        sent["body"] = json.loads(body.decode())
+        return 200, json.dumps(
+            {"choices": [{"finish_reason": "length", "message": {"content": '{"a"'}}]}
+        ).encode()
+
+    client = KimiClient(api_key="k", transport=transport)
+    with pytest.raises(KimiRequestError, match="cut off"):
+        client.chat_json("sys", "user")
+    assert sent["body"]["max_tokens"] > 0
+
+
+def test_kimi_empty_content_is_clear_error():
+    payload = {"choices": [{"finish_reason": "stop", "message": {"content": None}}]}
+    client = KimiClient(api_key="k", transport=_chat_transport(payload))
+    with pytest.raises(KimiRequestError, match="empty answer"):
+        client.chat_json("sys", "user")
+
+
+def test_kimi_retries_once_on_server_error():
+    responses = [
+        (503, b"busy"),
+        (200, json.dumps({"choices": [{"message": {"content": '{"ok": 1}'}}]}).encode()),
+    ]
+    client = KimiClient(api_key="k", transport=lambda *a: responses.pop(0))
+    assert client.chat_json("sys", "user") == {"ok": 1}
+
+
+def test_kimi_timeout_becomes_request_error():
+    def transport(*args):
+        raise TimeoutError("timed out")
+
+    client = KimiClient(api_key="k", transport=transport)
+    with pytest.raises(KimiRequestError, match="timed out"):
+        client.chat_json("sys", "user")
+
+
+def test_classify_tweets_bounds_prompt_size():
+    from pii_engine import kimi
+
+    captured = {}
+
+    def transport(method, url, headers, body):
+        captured["user"] = json.loads(body.decode())["messages"][1]["content"]
+        return 200, json.dumps({"choices": [{"message": {"content": "{}"}}]}).encode()
+
+    client = KimiClient(api_key="k", transport=transport)
+    classify_tweets(client, "s", [make_post("x" * 500) for _ in range(2000)])
+    assert len(captured["user"]) < kimi.MAX_PROMPT_CHARS + 1000
+
+
+def test_classify_tweets_without_text_raises():
+    client = KimiClient(api_key="k", transport=_chat_transport({}))
+    with pytest.raises(KimiRequestError):
+        classify_tweets(client, "s", [])
+
+
+def test_run_audit_job_without_tweets_raises():
+    with pytest.raises(RuntimeError, match="Apify"):
+        run_audit_job("s", source=FakeSource([]), kimi_client=FakeKimi())
+
+
+# --------------------------------------------------------------------------
+# apify_source.py — apidojo tweet-scraper support
+# --------------------------------------------------------------------------
+
+
+def test_apidojo_actor_gets_its_input_and_normalized_output():
+    from pii_engine.apify_source import ApifySource
+
+    calls = []
+    items = [
+        {"noResults": True},
+        {
+            "fullText": "hello world",
+            "createdAt": "Wed Apr 14 12:11:43 +0000 2021",
+            "author": {"name": "Display", "userName": "handle"},
+            "entities": {"urls": [{"expanded_url": "https://example.com"}]},
+        },
+    ]
+
+    def transport(method, url, headers, body):
+        calls.append(json.loads(body.decode()))
+        return 200, json.dumps(items).encode()
+
+    source = ApifySource(
+        token="t", transport=transport, actor_id="61RPP7dywgiy0JPD0", max_results=50
+    )
+    records = source.collect("handle", "twitter")
+    assert calls[0] == {"twitterHandles": ["handle"], "sort": "Latest", "maxItems": 50}
+    assert [r.kind for r in records] == ["post"]  # noResults placeholder dropped
+    tweet = records[0].data
+    assert tweet["full_text"] == "hello world"
+    assert tweet["user_name"] == "Display"
+    assert parse_tweet_time(tweet["created_at"]) is not None
+    assert tweet["urls"][0]["expanded_url"] == "https://example.com"

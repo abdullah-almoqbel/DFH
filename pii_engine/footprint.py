@@ -3,7 +3,7 @@
 Builds the report data structure rendered by pii_engine.web: deterministic
 statistics computed locally (activity hours, clients, mentions, external
 domains) merged with the Kimi LLM classification (pii_engine.kimi), or with
-the rule-based taxonomy as a fallback when no KIMI_API key is configured.
+the rule-based taxonomy as a fallback when no API_KEY is configured.
 
 This is a reporting layer, not normalization: extraction and counting live
 here by design (PROJECT_RULES.md §4 confines representation-only work to

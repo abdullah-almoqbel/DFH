@@ -1,6 +1,6 @@
 """Web UI entry point for the footprint platform.
 
-Loads configuration from .env (APIFY, ACTOR_ID, KIMI_API — see README.md),
+Loads configuration from .env (APIFY, ACTOR_ID, API_KEY — see RUNNING.md),
 then serves the Arabic web UI: enter a Twitter handle, tweets are collected
 via Apify, classified via the Kimi API, and a full OSINT footprint report is
 rendered in the browser.
@@ -61,8 +61,8 @@ def main() -> int:
             print(f"Kimi disabled: {exc}", file=sys.stderr)
     else:
         print(
-            "KIMI_API not set — falling back to the built-in rule-based "
-            "classifier (set KIMI_API in .env for LLM classification).",
+            "API_KEY not set — falling back to the built-in rule-based "
+            "classifier (set API_KEY in .env for LLM classification).",
             file=sys.stderr,
         )
 

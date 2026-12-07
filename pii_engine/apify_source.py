@@ -20,6 +20,12 @@ its "Advanced Search" mode with `from:{subject}` and query_type "Latest", which
 returns the subject's most recent tweets — that is also what the ownership
 verifier searches for the nonce (so the nonce may live in a recent post, not
 only in the bio). Pass `input_builder=` for actors with a different schema.
+
+The apidojo `tweet-scraper` actor (Tweet Scraper V2, id 61RPP7dywgiy0JPD0) is
+detected automatically: it gets its own input schema (`twitterHandles`,
+`maxItems`, `sort`), and its camelCase output (`createdAt`, `fullText`,
+`author`, `entities`) is mapped onto the snake_case fields the report reads.
+Its `{"noResults": true}` placeholder items are dropped.
 """
 
 from __future__ import annotations
@@ -46,6 +52,13 @@ DEFAULT_ACTORS = {
 
 PROFILE_URLS = {"twitter": "https://x.com/{subject}"}
 
+# apidojo "Tweet Scraper V2" — both its numeric id and its owner/name forms.
+APIDOJO_TWEET_SCRAPER_IDS = {
+    "61RPP7dywgiy0JPD0",
+    "apidojo/tweet-scraper",
+    "apidojo~tweet-scraper",
+}
+
 
 class ApifyConfigError(RuntimeError):
     pass
@@ -63,6 +76,47 @@ def default_input_builder(subject: str, platform: str, max_results: int) -> dict
         "query_type": "Latest",
         "max_results": max_results,
     }
+
+
+def apidojo_input_builder(subject: str, platform: str, max_results: int) -> dict:
+    """apidojo tweet-scraper input: the subject's latest tweets."""
+    return {
+        # twitterHandles reads the account's own timeline; a "from:" search
+        # misses accounts that X search does not index.
+        "twitterHandles": [subject],
+        "sort": "Latest",
+        "maxItems": max_results,
+    }
+
+
+def _input_builder_for(actor_id: str | None):
+    if actor_id and actor_id.strip() in APIDOJO_TWEET_SCRAPER_IDS:
+        return apidojo_input_builder
+    return default_input_builder
+
+
+def _normalize_item(item: dict) -> dict:
+    """Map camelCase tweet output (apidojo tweet-scraper) onto the snake_case
+    fields used downstream. Existing snake_case fields are never overwritten."""
+    item = dict(item)
+    if "createdAt" in item:
+        item.setdefault("created_at", item["createdAt"])
+    if "fullText" in item:
+        item.setdefault("full_text", item["fullText"])
+        item.setdefault("text", item["fullText"])  # marks the item as a post
+    author = item.get("author")
+    if isinstance(author, dict):
+        if author.get("name"):
+            item.setdefault("user_name", author["name"])
+        if author.get("userName"):
+            item.setdefault("username", author["userName"])
+    entities = item.get("entities")
+    if isinstance(entities, dict):
+        if entities.get("user_mentions") is not None:
+            item.setdefault("user_mentions", entities["user_mentions"])
+        if entities.get("urls") is not None:
+            item.setdefault("urls", entities["urls"])
+    return item
 
 
 def _urllib_transport(method: str, url: str, headers: dict, body: bytes, *, timeout=60):
@@ -108,7 +162,7 @@ class ApifySource:
         )
         self._actor_id = actor_id or os.environ.get("ACTOR_ID") or None
         self._actors = actors or DEFAULT_ACTORS
-        self._input_builder = input_builder or default_input_builder
+        self._input_builder = input_builder or _input_builder_for(self._actor_id)
         self._max_results = max_results
         self._timeout = timeout
 
@@ -129,7 +183,11 @@ class ApifySource:
         data = json.loads(raw.decode("utf-8"))
         if not isinstance(data, list):
             raise ApifyRequestError(f"actor {actor_id!r} returned a non-list payload")
-        return data
+        return [
+            _normalize_item(item)
+            for item in data
+            if isinstance(item, dict) and not item.get("noResults")
+        ]
 
     def _actor_for(self, platform: str, kind: str) -> str:
         if self._actor_id:

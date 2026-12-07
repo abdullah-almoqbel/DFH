@@ -1,9 +1,9 @@
-"""Kimi (Moonshot) API client for LLM-based tweet classification.
+"""Kimi API client (served via W&B Inference by default) for LLM-based tweet classification.
 
 Stdlib only, mirroring the transport-injection pattern of apify_source.py so
-tests never touch the network. The API key comes from the ``KIMI_API``
-environment variable (loaded from .env by pii_engine.config); this module never
-reads files and never prints key material.
+tests never touch the network. The API key comes from the ``API_KEY``
+environment variable (legacy name ``KIMI_API``), loaded from .env by
+pii_engine.config; this module never reads files and never prints key material.
 
 The endpoint is OpenAI-compatible: POST {base_url}/chat/completions with a
 Bearer token. ``base_url`` and ``model`` are configurable via the KIMI_BASE_URL
@@ -21,13 +21,19 @@ import os
 import urllib.error
 import urllib.request
 
-DEFAULT_BASE_URL = "https://api.moonshot.ai/v1"
-DEFAULT_MODEL = "kimi-k2-0905-preview"
-DEFAULT_TIMEOUT = 120
+DEFAULT_BASE_URL = "https://api.inference.wandb.ai/v1"
+DEFAULT_MODEL = "moonshotai/Kimi-K2.6"
+# Kimi K2.6 is a reasoning model: it spends thousands of tokens thinking before
+# it writes the JSON, so large audits need minutes, not seconds.
+DEFAULT_TIMEOUT = 600
+# Output budget (reasoning + JSON answer). Too low and the answer is cut off.
+DEFAULT_MAX_TOKENS = 32000
 
-# Prompt payload bounds: all collected tweets are sent to the model; each tweet
-# is truncated to MAX_TWEET_CHARS to bound the prompt size.
+# Prompt payload bounds: each tweet is truncated to MAX_TWEET_CHARS, and tweets
+# are added newest-first until MAX_PROMPT_CHARS is reached, keeping the prompt
+# well inside the model's context window.
 MAX_TWEET_CHARS = 500
+MAX_PROMPT_CHARS = 200_000
 
 
 class KimiConfigError(RuntimeError):
@@ -82,16 +88,21 @@ class KimiClient:
         model: str | None = None,
         transport=None,
     ):
-        self._api_key = api_key if api_key is not None else os.environ.get("KIMI_API")
+        self._api_key = (
+            api_key
+            if api_key is not None
+            else os.environ.get("API_KEY") or os.environ.get("KIMI_API")
+        )
         if not self._api_key:
             raise KimiConfigError(
-                "Kimi API key missing: pass api_key= or set KIMI_API "
+                "Kimi API key missing: pass api_key= or set API_KEY "
                 "in the environment (e.g. via .env and pii_engine.config)"
             )
         self._base_url = (
             base_url or os.environ.get("KIMI_BASE_URL") or DEFAULT_BASE_URL
         ).rstrip("/")
         self._model = model or os.environ.get("KIMI_MODEL") or DEFAULT_MODEL
+        self._max_tokens = int(os.environ.get("KIMI_MAX_TOKENS") or DEFAULT_MAX_TOKENS)
         self._transport = transport or _urllib_transport
 
     def chat_json(self, system: str, user: str) -> dict:
@@ -103,27 +114,44 @@ class KimiClient:
                 {"role": "user", "content": user},
             ],
             "temperature": 0.2,
+            "max_tokens": self._max_tokens,
             "response_format": {"type": "json_object"},
         }
-        status, raw = self._transport(
+        request = (
             "POST",
             f"{self._base_url}/chat/completions",
             {
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {self._api_key}",
-                "User-Agent": "KimiCode/1.0",
+                "User-Agent": "pii-engine/1.0",
             },
             json.dumps(payload).encode(),
         )
+        try:
+            status, raw = self._transport(*request)
+            if status == 429 or status >= 500:  # transient: retry once
+                status, raw = self._transport(*request)
+        except (TimeoutError, OSError) as exc:
+            raise KimiRequestError(
+                f"Kimi API request failed ({type(exc).__name__}: {exc})"
+            ) from None
         if status >= 400:
             detail = raw[:200].decode("utf-8", "replace") if raw else ""
             raise KimiRequestError(f"Kimi API returned HTTP {status}: {detail}")
         try:
             body = json.loads(raw.decode("utf-8"))
-            content = body["choices"][0]["message"]["content"]
-        except (KeyError, IndexError, TypeError, json.JSONDecodeError):
+            choice = body["choices"][0]
+            content = choice["message"].get("content")
+        except (KeyError, IndexError, TypeError, AttributeError, json.JSONDecodeError):
             raise KimiRequestError("Kimi API returned an unexpected response shape") from None
-        return _extract_json(content)
+        if choice.get("finish_reason") == "length":
+            raise KimiRequestError(
+                f"Kimi answer was cut off at max_tokens={self._max_tokens} "
+                "(raise KIMI_MAX_TOKENS in .env)"
+            )
+        if not content or not str(content).strip():
+            raise KimiRequestError("Kimi API returned an empty answer")
+        return _extract_json(str(content))
 
 
 _SYSTEM_PROMPT = """You are an OSINT disclosure-analysis engine. You analyze a Twitter
@@ -168,12 +196,19 @@ def classify_tweets(client: KimiClient, subject: str, tweets: list) -> dict:
     """Classify the subject's tweets via Kimi. `tweets` are raw tweet dicts
     (text/full_text, created_at, url). Returns the parsed analysis dict."""
     lines = []
+    used = 0
     for tweet in tweets:
         text = str(tweet.get("full_text") or tweet.get("text") or "")[:MAX_TWEET_CHARS]
         if not text.strip():
             continue
         when = str(tweet.get("created_at") or "")
-        lines.append(f"- [{when}] {text}")
+        line = f"- [{when}] {text}"
+        if used + len(line) > MAX_PROMPT_CHARS:
+            break
+        lines.append(line)
+        used += len(line) + 1
+    if not lines:
+        raise KimiRequestError("no tweet text to classify")
     user_prompt = (
         f"Twitter handle under audit: @{subject}\n"
         f"Public tweets ({len(lines)} shown, newest first):\n" + "\n".join(lines)

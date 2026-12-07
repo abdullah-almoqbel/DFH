@@ -8,8 +8,9 @@ Stdlib-only by design (DECISIONS.md D7). Recognized variables:
                    ``DEFAULT_ACTORS`` are used)
 - ``USER_ID``      default audit subject (handle). Ownership verification is
                    still mandatory for it — a value in .env grants nothing.
-- ``KIMI_API``     Kimi (Moonshot) API key, used by the web UI (run_web.py)
-                   for LLM-based tweet classification. The CLI runner
+- ``API_KEY``      Kimi API key (W&B Inference by default), used by the web UI
+                   (run_web.py) for LLM-based tweet classification. The legacy
+                   name ``KIMI_API`` is still accepted. The CLI runner
                    (run_audit.py) does not use it. ``KIMI_BASE_URL`` and
                    ``KIMI_MODEL`` optionally override the endpoint and model.
 """
@@ -60,4 +61,4 @@ def get_default_subject(env: Mapping[str, str]) -> str | None:
 
 
 def get_kimi_api(env: Mapping[str, str]) -> str | None:
-    return env.get("KIMI_API")
+    return env.get("API_KEY") or env.get("KIMI_API")
